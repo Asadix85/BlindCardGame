@@ -19,23 +19,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-
-/*
- * ============================================================
- * GameViewModel
- * ============================================================
- *
- * با GameHost و GameClient کار می‌کنه.
- *
- * Host مسئول منطق بازیه، Client مسئول فرستادن
- * حرکات.
- *
- * الان هر دو local هستن. بعداً می‌تونن
- * network-based بشن.
- */
 class GameViewModel(
-    private val host: GameHost,
-    private val client: GameClient,
+    private var host: GameHost,
+    private var client: GameClient,
     private val saveManager: SaveManager,
     private val audioManager: KtisAudioManager
 ) : ViewModel() {
@@ -543,5 +529,17 @@ class GameViewModel(
     override fun onCleared() {
         super.onCleared()
         aiLoopJob?.cancel()
+    }
+
+    fun setHost(
+        newHost: GameHost,
+        newClient: GameClient
+    ) {
+        this.host = newHost
+        this.client = newClient
+
+        gameState = newHost.gameState
+
+        startAILoopIfNeeded()
     }
 }

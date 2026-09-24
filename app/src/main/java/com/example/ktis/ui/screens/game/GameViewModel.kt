@@ -5,12 +5,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.ktis.domain.engine.GameEngine
 import com.example.ktis.domain.engine.GameResult
 import com.example.ktis.domain.model.FinalResult
 import com.example.ktis.domain.model.PlayerSetup
 import com.example.ktis.domain.model.PlayedCard
 import com.example.ktis.domain.save.SaveManager
+import com.example.ktis.network.GameAction
+import com.example.ktis.network.GameClient
+import com.example.ktis.network.GameHost
 import com.example.ktis.ui.audio.KtisAudioManager
 import com.example.ktis.ui.screens.game.GameConstants
 import kotlinx.coroutines.Job
@@ -23,21 +25,17 @@ import kotlinx.coroutines.launch
  * GameViewModel
  * ============================================================
  *
- * این کلاس مسئول منطق بازی و AI Loop هست.
+ * با GameHost و GameClient کار می‌کنه.
  *
- * از MainActivity فقط یه نمونه ساخته می‌شه و توی
- * AppContent استفاده می‌شه.
+ * Host مسئول منطق بازیه، Client مسئول فرستادن
+ * حرکات.
  *
- * کارهاش:
- *  - نگه‌داشتن state بازی (gameState, message, ...)
- *  - AI Loop خودکار
- *  - ذخیره/بازیابی خودکار
- *  - پخش صدا
- *
- * ناوبری بین صفحه‌ها و settings توی MainActivity می‌مونه.
+ * الان هر دو local هستن. بعداً می‌تونن
+ * network-based بشن.
  */
 class GameViewModel(
-    private val gameEngine: GameEngine,
+    private val host: GameHost,
+    private val client: GameClient,
     private val saveManager: SaveManager,
     private val audioManager: KtisAudioManager
 ) : ViewModel() {
@@ -49,9 +47,7 @@ class GameViewModel(
      */
 
     var gameState by
-    mutableStateOf(
-        gameEngineStateOrNull()
-    )
+    mutableStateOf(host.gameState)
         private set
 
     var message by
@@ -86,36 +82,14 @@ class GameViewModel(
      * ========================================================
      * AI Loop
      * ========================================================
-     *
-     * یه job که وقتی نوبت AI می‌شه، خودکار حرکتش رو
-     * انجام می‌ده.
-     *
-     * با viewModelScope راه‌اندازی می‌شه تا با lifecycle
-     * ViewModel هماهنگ باشه و خودکار کنسل بشه.
      */
 
     private var aiLoopJob: Job? = null
 
-    /*
-     * Callback که وقتی نوبت AI تمام می‌شه و بازی
-     * به Result رسید، از MainActivity خبر می‌ده.
-     *
-     * چون GameViewModel نمی‌تونه ناوبری کنه،
-     * MainActivity یه lambda می‌ذاره که وقتی
-     * ViewModel بگه «بازی تموم شد»، بره Result.
-     */
     var onGameOver: (() -> Unit)? = null
 
     init {
-        /*
-         * اگه بازی از قبل ذخیره شده، hasSavedGame رو ست کن.
-         */
         hasSavedGame = saveManager.hasSavedGame()
-
-        /*
-         * اگه بازی از قبل شروع شده (مثلاً بعد از rotation)،
-         * AI Loop رو راه بنداز.
-         */
         startAILoopIfNeeded()
     }
 
@@ -127,7 +101,16 @@ class GameViewModel(
     fun startNewGame(
         players: List<PlayerSetup>
     ) {
-        gameState = gameEngine.startGame(players)
+
+        val names =
+            players.map { it.name }
+
+        val aiFlags =
+            players.map { it.isAI }
+
+        host.startGame(names, aiFlags)
+
+        gameState = host.gameState
         message = ""
         highlightedWinnerId = null
         visibleCenterPile = emptyList()
@@ -157,7 +140,7 @@ class GameViewModel(
                     }
 
             gameState =
-                gameEngine.restoreFromSave(saveData)
+                host.restoreFromSave(saveData)
 
             message = ""
             highlightedWinnerId = null
@@ -208,7 +191,7 @@ class GameViewModel(
 
     /*
      * ========================================================
-     * یک حرکت (توسط انسان یا AI)
+     * یک حرکت
      * ========================================================
      */
     fun performMove() {
@@ -232,12 +215,25 @@ class GameViewModel(
 
             audioManager.playCardDraw()
 
-            gameEngine.playCard()
+            /*
+             * به‌جای host.applyAction، از client.sendAction
+             * استفاده می‌کنیم. در حالت local، client
+             * مستقیم host رو صدا می‌زنه.
+             */
+            client.sendAction(
+                GameAction.PlayCard(playerId)
+            )
 
-            gameState = gameEngine.getState()
+            /*
+             * بعد از action، وضعیت رو از host می‌خونیم.
+             */
+            gameState = host.gameState
 
             visibleCenterPile =
-                gameEngine.getState().centerPile.toList()
+                host.gameState
+                    ?.centerPile
+                    ?.toList()
+                    ?: emptyList()
 
             animateCenterCards = true
 
@@ -248,7 +244,12 @@ class GameViewModel(
 
             saveCurrentGame()
 
-            val afterPlay = gameEngine.getState()
+            val afterPlay = host.gameState
+                ?: run {
+                    isActionLocked = false
+                    return
+                }
+
             val playerWhoPlayed =
                 afterPlay.players.first { it.id == playerId }
 
@@ -261,7 +262,7 @@ class GameViewModel(
 
             audioManager.playCardPlace()
 
-            if (!gameEngine.isRoundComplete()) {
+            if (!host.isRoundComplete()) {
 
                 viewModelScope.launch {
                     delay(800)
@@ -282,7 +283,7 @@ class GameViewModel(
 
     /*
      * ========================================================
-     * حل دور (بعد از تأخیر)
+     * حل دور
      * ========================================================
      */
     private fun resolveRoundAfterDelay() {
@@ -296,10 +297,10 @@ class GameViewModel(
                 animateCenterCards = false
 
                 val winner =
-                    gameEngine.resolveRound()
+                    host.resolveRound()
 
                 val resolved =
-                    gameEngine.getState()
+                    host.gameState
 
                 gameState = resolved
 
@@ -310,12 +311,14 @@ class GameViewModel(
                     handleWinner(
                         winnerId = winner,
                         resolvedState = resolved
+                            ?: return@launch
                     )
 
                 } else {
 
                     handleTieOrGameOver(
                         tieState = resolved
+                            ?: return@launch
                     )
                 }
 
@@ -342,6 +345,7 @@ class GameViewModel(
             resolvedState.players.first {
                 it.id == winnerId
             }
+
         message =
             if (winnerPlayer.isAI) {
                 "${winnerPlayer.name} این دست رو برد! 🏆🤖"
@@ -357,7 +361,9 @@ class GameViewModel(
         visibleCenterPile = emptyList()
         animateCenterCards = true
 
-        val updated = gameEngine.getState()
+        val updated = host.gameState
+            ?: return
+
         gameState = updated
 
         if (updated.gameOver) {
@@ -376,10 +382,6 @@ class GameViewModel(
             message = ""
             isActionLocked = false
 
-            /*
-             * اگه بازیکن بعدی AI هست، AI Loop خودش
-             * راه می‌افته چون currentPlayer عوض شده.
-             */
             startAILoopIfNeeded()
         }
     }
@@ -437,7 +439,11 @@ class GameViewModel(
 
         audioManager.playButtonClick()
 
-        gameEngine.shuffleBalanceDeck()
+        client.sendAction(
+            GameAction.Shuffle(
+                playerId = gameState?.currentPlayer?.id ?: -1
+            )
+        )
 
         saveCurrentGame()
 
@@ -453,11 +459,11 @@ class GameViewModel(
 
         try {
 
-            if (gameEngineStateOrNull() == null) {
-                return
-            }
+            val saveData =
+                host.createSaveData()
+                    ?: return
 
-            saveManager.save(gameEngine.createSaveData())
+            saveManager.save(saveData)
 
             hasSavedGame = true
 
@@ -467,7 +473,7 @@ class GameViewModel(
 
     /*
      * ========================================================
-     * پاک کردن save (مثلاً وقتی کاربر به منو برمی‌گرده)
+     * برگشت به منو
      * ========================================================
      */
     fun onBackToMenu() {
@@ -480,12 +486,6 @@ class GameViewModel(
      * ========================================================
      * AI Loop
      * ========================================================
-     *
-     * یه coroutine که وقتی نوبت AI می‌شه، بعد از یه
-     * تأخیر کوتاه، move رو انجام می‌ده.
-     *
-     * اگه AI Loop از قبل در حال اجرا باشه، دوباره
-     * راه نمی‌افته.
      */
     private fun startAILoopIfNeeded() {
 
@@ -494,10 +494,6 @@ class GameViewModel(
         if (!state.currentPlayer.isAI) return
         if (state.gameOver) return
 
-        /*
-         * اگه job قبلی در حال اجراست، کنسلش کن و
-         * یه job جدید بساز.
-         */
         aiLoopJob?.cancel()
 
         aiLoopJob = viewModelScope.launch {
@@ -509,9 +505,7 @@ class GameViewModel(
                 )
 
             delay(delayMillis)
-            /*
-             * دوباره چک کن که هنوز نوبت AI هست.
-             */
+
             val current =
                 gameState
                     ?: return@launch
@@ -534,7 +528,7 @@ class GameViewModel(
 
     /*
      * ========================================================
-     * دسترسی به AudioManager (برای تغییر تنظیمات صدا)
+     * دسترسی به AudioManager
      * ========================================================
      */
     fun getAudioManager(): KtisAudioManager {
@@ -543,23 +537,11 @@ class GameViewModel(
 
     /*
      * ========================================================
-     * پاک‌سازی وقتی ViewModel از بین می‌ره
+     * پاک‌سازی
      * ========================================================
      */
     override fun onCleared() {
         super.onCleared()
         aiLoopJob?.cancel()
     }
-
-    /*
-     * ========================================================
-     * هلپر
-     * ========================================================
-     */
-    private fun gameEngineStateOrNull() =
-        try {
-            gameEngine.getState()
-        } catch (_: Exception) {
-            null
-        }
 }

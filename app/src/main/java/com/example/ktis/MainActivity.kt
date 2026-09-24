@@ -13,6 +13,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.example.ktis.domain.engine.GameEngine
 import com.example.ktis.domain.save.SaveManager
+import com.example.ktis.network.LocalGameHost
+import com.example.ktis.network.LocalGameClient
 import com.example.ktis.ui.audio.KtisAudioManager
 import com.example.ktis.ui.game.GameViewModel
 import com.example.ktis.ui.game.GameViewModelFactory
@@ -74,19 +76,20 @@ class MainActivity : ComponentActivity() {
         audioManager.setMusicEnabled(musicEnabled)
         audioManager.setVibrationEnabled(vibrationEnabled)
 
+        val localHost = LocalGameHost(gameEngine)
+        val localClient = LocalGameClient(localHost)
+
         gameViewModel =
             ViewModelProvider(
                 this,
                 GameViewModelFactory(
-                    gameEngine = gameEngine,
+                    host = localHost,
+                    client = localClient,
                     saveManager = saveManager,
                     audioManager = audioManager
                 )
             )[GameViewModel::class.java]
 
-        /*
-         * وقتی بازی تموم شد، برو به Result.
-         */
         gameViewModel.onGameOver = {
             currentScreen = Screen.RESULT
         }

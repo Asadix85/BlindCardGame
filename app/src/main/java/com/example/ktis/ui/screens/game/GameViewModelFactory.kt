@@ -2,18 +2,15 @@ package com.example.ktis.ui.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.example.ktis.domain.engine.GameEngine
 import com.example.ktis.domain.save.SaveManager
+import com.example.ktis.network.GameClient
+import com.example.ktis.network.GameHost
 import com.example.ktis.ui.audio.KtisAudioManager
 
 
-/*
- * ============================================================
- * GameViewModelFactory
- * ============================================================
- */
 class GameViewModelFactory(
-    private val gameEngine: GameEngine,
+    private val host: GameHost,
+    private val client: GameClient,
     private val saveManager: SaveManager,
     private val audioManager: KtisAudioManager
 ) : ViewModelProvider.Factory {
@@ -26,7 +23,8 @@ class GameViewModelFactory(
 
             @Suppress("UNCHECKED_CAST")
             return GameViewModel(
-                gameEngine = gameEngine,
+                host = host,
+                client = client,
                 saveManager = saveManager,
                 audioManager = audioManager
             ) as T

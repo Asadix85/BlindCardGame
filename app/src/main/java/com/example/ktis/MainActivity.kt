@@ -28,6 +28,9 @@ import com.example.ktis.ui.screens.SettingsScreen
 import com.example.ktis.ui.screens.SetupGameScreen
 import com.example.ktis.ui.screens.TutorialScreen
 import com.example.ktis.ui.theme.KtisTheme
+import com.example.ktis.ui.screens.DeviceClientConnectScreen
+import com.example.ktis.ui.screens.DeviceClientLobbyScreen
+import com.example.ktis.ui.screens.DeviceHostLobbyScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -41,6 +44,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var audioManager: KtisAudioManager
 
     private lateinit var gameViewModel: GameViewModel
+
+    private var deviceHostIp by
+    mutableStateOf("192.168.1.1")
+
+    private var deviceHostPort by
+    mutableStateOf(8888)
+
+    private var deviceJoinedPlayers by
+    mutableStateOf<List<String>>(emptyList())
+
+    private var deviceClientPlayerName by
+    mutableStateOf("")
 
     private val settingsPreferences by lazy {
         getSharedPreferences(
@@ -170,7 +185,8 @@ class MainActivity : ComponentActivity() {
                         currentScreen = Screen.LOCAL_GAME
                     },
                     onDeviceGame = {
-                        // Reserved for future
+                        audioManager.playButtonClick()
+                        currentScreen = Screen.DEVICE_HOST_LOBBY
                     },
                     onOnlineGame = {
                         // Reserved for future
@@ -309,6 +325,63 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+
+            Screen.DEVICE_HOST_LOBBY -> {
+                DeviceHostLobbyScreen(
+                    hostIp = deviceHostIp,
+                    hostPort = deviceHostPort,
+                    joinedPlayers = deviceJoinedPlayers,
+                    onStartGame = {
+                        audioManager.playButtonClick()
+                        // بعداً: رفتن به SETUP یا مستقیم GAME
+                        // فعلاً برگشت به GAME_MODE
+                        currentScreen = Screen.GAME_MODE
+                    },
+                    onBack = {
+                        audioManager.playButtonClick()
+                        deviceJoinedPlayers = emptyList()
+                        currentScreen = Screen.GAME_MODE
+                    }
+                )
+            }
+
+            Screen.DEVICE_CLIENT_CONNECT -> {
+                DeviceClientConnectScreen(
+                    onConnect = { hostIp, playerName ->
+                        audioManager.playButtonClick()
+
+                        deviceHostIp = hostIp
+                        deviceClientPlayerName = playerName
+
+                        // فعلاً fake players
+                        deviceJoinedPlayers = listOf(
+                            "میزبان",
+                            playerName
+                        )
+
+                        currentScreen = Screen.DEVICE_CLIENT_LOBBY
+                    },
+                    onBack = {
+                        audioManager.playButtonClick()
+                        currentScreen = Screen.GAME_MODE
+                    }
+                )
+            }
+
+            Screen.DEVICE_CLIENT_LOBBY -> {
+                DeviceClientLobbyScreen(
+                    hostIp = deviceHostIp,
+                    playerName = deviceClientPlayerName,
+                    joinedPlayers = deviceJoinedPlayers,
+                    onBack = {
+                        audioManager.playButtonClick()
+                        deviceJoinedPlayers = emptyList()
+                        deviceClientPlayerName = ""
+                        currentScreen = Screen.GAME_MODE
+                    }
+                )
+            }
+
             Screen.RESULT -> {
 
                 val result = gameViewModel.finalResult
@@ -395,7 +468,10 @@ class MainActivity : ComponentActivity() {
         TUTORIAL,
         SETUP,
         GAME,
-        RESULT
+        RESULT,
+        DEVICE_HOST_LOBBY,
+        DEVICE_CLIENT_CONNECT,
+        DEVICE_CLIENT_LOBBY,
     }
 
     companion object {

@@ -172,9 +172,8 @@ fun GameModeScreen(
 
                     WoodenButtonWithSubtitle(
                         text = "📱 بازی چنددستگاهی",
-                        subtitle = "بلوتوث و هات‌اسپات",
-                        enabled = false,
-                        badge = "به‌زودی",
+                        subtitle = "هات‌اسپات و Wi-Fi",
+                        enabled = true,
                         onClick = onDeviceGame
                     )
 

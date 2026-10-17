@@ -256,3 +256,4 @@ License information will be added in a future version.
 🇮🇷 فارسی
 
 #### Ktis — Draw a card. Trust your luck. 🍀🎴
+Special Thanks for Mohammad Javad Dehghan❤️
